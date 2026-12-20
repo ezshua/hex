@@ -455,6 +455,7 @@ pub struct LabsSettings {
     /// Labs › Translate: hold `translate_hotkey` to translate a dictation
     /// into `translate_target` (macOS, with Translate available).
     pub translate: bool,
+    pub media_keys: bool,
     /// A dictation reads text from the focused window screenshot with local
     /// OCR and adds it as dictation context (every OS; Labs › Read text from screen).
     pub local_ocr: bool,
@@ -794,6 +795,7 @@ impl Default for LabsSettings {
             only_my_languages: false,
             new_settings_window_agents_done: false,
             translate: false,
+            media_keys: false,
             local_ocr: false,
             keyboard_shortcuts: false,
             refined_navigation: false,

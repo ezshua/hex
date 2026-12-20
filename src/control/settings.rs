@@ -1089,6 +1089,7 @@ mod tests {
                     code: 0,
                     label: "Menu".into(),
                 }),
+                _ if HotkeyKey::media_name(name) => Ok(HotkeyKey::named(name)),
                 name if name.chars().count() == 1 => Ok(HotkeyKey {
                     code: u16::from(name.as_bytes()[0]),
                     label: name.to_uppercase(),
@@ -2382,6 +2383,69 @@ mod tests {
             );
         }
         let off = apply(&change.settings, "labs.microphone_key", "off", &rules()).unwrap();
+        assert_eq!(off.settings.dictation_hotkey, HotkeyBinding::default());
+    }
+
+    #[test]
+    fn media_keys_need_their_labs_toggle_on_windows() {
+        let rules = rules();
+        let settings = AppSettings::default();
+        for text in [
+            "mediaplay/pause",
+            "media next",
+            "media previous",
+            "media stop",
+        ] {
+            let error = apply(&settings, "dictation_hotkey", text, &rules).unwrap_err();
+            assert_eq!(error.code, "invalid-value", "{text}");
+        }
+        if !cfg!(target_os = "windows") {
+            return;
+        }
+        for text in [
+            "mediaplay/pause",
+            "media next",
+            "media previous",
+            "media stop",
+            "option+media next",
+        ] {
+            let error = apply(&settings, "dictation_hotkey", text, &rules).unwrap_err();
+            assert_eq!(error.code, "invalid-value", "{text}");
+            assert!(
+                error.message.contains("Labs › Media keys"),
+                "{text}: {}",
+                error.message
+            );
+            assert!(
+                error.message.contains("media-keys"),
+                "{text}: {}",
+                error.message
+            );
+        }
+        let on = apply(&settings, "labs.media_keys", "on", &rules)
+            .unwrap()
+            .settings;
+        assert!(on.labs.media_keys);
+        for (text, expected) in [
+            ("mediaplay/pause", "mediaplay/pause"),
+            ("Media Next", "medianext"),
+            ("option+media previous", "option+mediaprevious"),
+            ("media_stop", "mediastop"),
+        ] {
+            let change = apply(&on, "dictation_hotkey", text, &rules).unwrap();
+            assert!(change.settings.dictation_hotkey.uses_media_key(), "{text}");
+            assert_eq!(
+                format_hotkey(&change.settings.dictation_hotkey),
+                expected,
+                "{text}"
+            );
+            let parsed = parse_hotkey(expected, rules.key_named).unwrap();
+            assert_eq!(parsed, change.settings.dictation_hotkey, "{expected}");
+        }
+        let saved = apply(&on, "dictation_hotkey", "media next", &rules)
+            .unwrap()
+            .settings;
+        let off = apply(&saved, "labs.media_keys", "off", &rules).unwrap();
         assert_eq!(off.settings.dictation_hotkey, HotkeyBinding::default());
     }
 

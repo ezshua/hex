@@ -155,9 +155,9 @@ impl ChordCapture {
             return ChordPoll::Captured(key_chord(&read, key));
         }
         if unsupported_key_down() {
-            // A key the bindings cannot express (media keys, ...) is being
-            // pressed: forget the chord in progress so releasing the
-            // modifiers cannot record a wrong modifier-only binding.
+            // A key the bindings cannot express is being pressed: forget
+            // the chord in progress so releasing the modifiers cannot record
+            // a wrong modifier-only binding.
             let reported = self.unsupported;
             *self = Self {
                 mouse_armed: self.mouse_armed,

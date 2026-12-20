@@ -153,18 +153,17 @@ impl WindowsHotkey {
             .or_else(|| key.strip_prefix('F'))
             .and_then(|number| number.parse::<u8>().ok())
             .is_some_and(|number| (1..=24).contains(&number));
-        // Keys that type nothing may stand alone: function keys, mouse
-        // buttons, Menu, Pause, Scroll Lock, and Caps Lock. Navigation keys
-        // may also stand alone, but Settings gates those behind Labs ›
-        // Special keys alone.
+        // Keys that type nothing may stand alone (navigation keys are also
+        // gated behind Labs › Special keys alone).
         let types_nothing = function_key
             || HotkeyKey::mouse_number(key).is_some()
             || HotkeyKey::special_name(key)
             || HotkeyKey::caps_lock_name(key)
-            || HotkeyKey::navigation_name(key);
+            || HotkeyKey::navigation_name(key)
+            || HotkeyKey::media_name(key);
         if !types_nothing && modifier_count == 0 {
             return Err(eyre!(
-                "Windows dictation shortcuts require a modifier, a function key, Menu, Pause, or Scroll Lock"
+                "Windows dictation shortcuts require a modifier, a function key, Menu, Pause, Scroll Lock, or a media key"
             ));
         }
         Ok(())
@@ -1340,11 +1339,9 @@ fn numpad_key(event: &KBDLLHOOKSTRUCT) -> Option<u32> {
         .map(|(_, vk)| vk)
 }
 
-/// Non-modifier keys the capture scans, paired with the names
-/// [`virtual_key`] accepts (letters, digits, function keys, and the
-/// layout's punctuation are scanned separately). Numpad keys are named
-/// `num 1`, `num *`, ...: their own keys, not the top row's.
-const CAPTURE_NAMED_KEYS: [(u16, &str); 46] = [
+/// Non-modifier keys the capture scans, paired with the names [`virtual_key`]
+/// accepts (letters, digits, and function keys are scanned separately).
+const CAPTURE_NAMED_KEYS: [(u16, &str); 50] = [
     (VK_SPACE, "space"),
     (VK_RETURN, "enter"),
     (VK_TAB, "tab"),
@@ -1361,6 +1358,10 @@ const CAPTURE_NAMED_KEYS: [(u16, &str); 46] = [
     (0x28, "down"),
     (0x13, "pause"),
     (0x91, "scroll lock"),
+    (0xB0, "media next"),
+    (0xB1, "media previous"),
+    (0xB2, "media stop"),
+    (0xB3, "media play/pause"),
     // The recorder reads Caps Lock from its hook, which keeps the press
     // (`chord::CAPS_LOCK_DOWN`); a shortcut on it keeps every press it fires
     // on, so the lock never flips.
@@ -1443,8 +1444,9 @@ const MOUSE_KEYS: [(u16, &str); 5] = [
 ];
 
 pub(crate) fn virtual_key(key: &str) -> Result<u32> {
-    let normalized = key.trim().to_ascii_lowercase();
-    if let Some(number) = HotkeyKey::mouse_number(&normalized) {
+    let lower = key.trim().to_ascii_lowercase();
+    let normalized = HotkeyKey::media(&lower).map_or(lower.as_str(), |(name, _)| name);
+    if let Some(number) = HotkeyKey::mouse_number(normalized) {
         return MOUSE_KEYS
             .get(usize::from(number - 1))
             .map(|&(vk, _)| u32::from(vk))
@@ -1456,7 +1458,7 @@ pub(crate) fn virtual_key(key: &str) -> Result<u32> {
     {
         return Ok(u32::from(vk));
     }
-    let virtual_key = match normalized.as_str() {
+    let virtual_key = match normalized {
         "return" => u32::from(VK_RETURN),
         "escape" => u32::from(VK_ESCAPE),
         "num enter" => NUMPAD_ENTER,
@@ -1471,7 +1473,7 @@ pub(crate) fn virtual_key(key: &str) -> Result<u32> {
                 .filter(|number| (1..=24).contains(number))
             {
                 0x70 + number - 1
-            } else if let Some(character) = single_character(&normalized) {
+            } else if let Some(character) = single_character(normalized) {
                 if character.is_ascii_alphanumeric() {
                     u32::from(character.to_ascii_uppercase() as u8)
                 } else if let Some(vk) = punctuation_key(character) {
@@ -1692,6 +1694,53 @@ mod tests {
         );
         assert_eq!(numpad_key(&event(u32::from(VK_RETURN), 0x1C, false)), None);
         assert_eq!(numpad_key(&event(0x6F, 0x35, true)), Some(0x6F));
+    }
+
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP,
+    };
+
+    #[test]
+    fn media_keys_stand_alone_and_alias_to_their_virtual_keys() {
+        for (vk, name, label) in [
+            (VK_MEDIA_NEXT_TRACK, "media next", "Media Next"),
+            (VK_MEDIA_PREV_TRACK, "media previous", "Media Previous"),
+            (VK_MEDIA_STOP, "media stop", "Media Stop"),
+            (VK_MEDIA_PLAY_PAUSE, "media play/pause", "Media Play/Pause"),
+        ] {
+            let saved = HotkeyKey::named(name);
+            assert_eq!(saved.label, label);
+            assert_eq!(saved.name(), name);
+            assert_eq!(virtual_key(name).unwrap(), u32::from(vk), "{name}");
+            // The recorder and hex settings also spell them without spaces
+            // and with dashes or underscores.
+            for alias in [
+                label.to_string(),
+                name.replace(' ', ""),
+                name.replace(' ', "-"),
+                name.replace(' ', "_"),
+            ] {
+                assert_eq!(virtual_key(&alias).unwrap(), u32::from(vk), "{alias}");
+            }
+            let binding = WindowsHotkey {
+                control: None,
+                windows: None,
+                alt: None,
+                shift: None,
+                key: Some(name.into()),
+            };
+            assert!(binding.validate().is_ok(), "{name}");
+            assert_eq!(WindowsHotkey::from(&HotkeyBinding::from(&binding)), binding);
+        }
+        // With a modifier too: media keys count as typing nothing.
+        let with_control = WindowsHotkey {
+            control: Some(ModifierSide::Either),
+            windows: None,
+            alt: None,
+            shift: None,
+            key: Some("media next".into()),
+        };
+        assert!(with_control.validate().is_ok());
     }
 
     #[test]

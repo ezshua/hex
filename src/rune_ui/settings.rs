@@ -369,6 +369,7 @@ pub(super) fn validate(
             ShortcutRefusal::NeedsMouseShortcutsLab
             | ShortcutRefusal::NeedsMicrophoneKeyLab
             | ShortcutRefusal::MicrophoneKeyOnScreenshot
+            | ShortcutRefusal::NeedsMediaKeysLab
             | ShortcutRefusal::NeedsSpecialKeysLab { alone: false, .. } => tr("Unsupported key"),
             ShortcutRefusal::InUse => tr("Already in use"),
         },
@@ -1482,6 +1483,44 @@ mod gnome_keys_tests {
         assert!(!gnome_keeps("Ctrl+Alt+Space"));
         assert!(!gnome_keeps("F9"));
         assert!(!gnome_keeps("Super+D"));
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod windows_media_keys_tests {
+    use super::*;
+
+    #[test]
+    fn media_keys_need_their_labs_toggle_in_settings() {
+        let mut settings = AppSettings::default();
+        for name in [
+            "media play/pause",
+            "media next",
+            "media previous",
+            "media stop",
+        ] {
+            for modifiers in [
+                HotkeyModifiers::default(),
+                HotkeyModifiers::control_option(),
+            ] {
+                let binding = HotkeyBinding {
+                    modifiers,
+                    key: Some(HotkeyKey::named(name)),
+                };
+                assert_eq!(
+                    validate(&settings, ShortcutTarget::Dictation, &binding),
+                    Err(tr("Unsupported key")),
+                    "{name}"
+                );
+                settings.labs.media_keys = true;
+                assert_eq!(
+                    validate(&settings, ShortcutTarget::Dictation, &binding),
+                    Ok(()),
+                    "{name}"
+                );
+                settings.labs.media_keys = false;
+            }
+        }
     }
 }
 

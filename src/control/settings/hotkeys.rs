@@ -56,6 +56,9 @@ fn cli_refusal_message(refusal: ShortcutRefusal) -> String {
         ShortcutRefusal::MicrophoneKeyOnScreenshot => {
             "the mic key can't be the screenshot capture toolbar shortcut: macOS takes it before Hex sees it".into()
         }
+        ShortcutRefusal::NeedsMediaKeysLab => {
+            "media keys need Labs › Media keys: hex labs on media-keys".into()
+        }
         ShortcutRefusal::NeedsNavigationKeyLab { key_name } => {
             format!("{key_name} alone needs Labs › Special keys alone: hex labs on special-keys")
         }
@@ -152,7 +155,8 @@ pub fn parse_hotkey(
             && !HotkeyKey::special_name(&key.label)
             && !(cfg!(target_os = "windows")
                 && (HotkeyKey::navigation_name(&key.label)
-                    || HotkeyKey::caps_lock_name(&key.label)))
+                    || HotkeyKey::caps_lock_name(&key.label)
+                    || HotkeyKey::media_name(&key.label)))
             && !(cfg!(any(target_os = "linux", target_os = "macos")) && key.is_section())
             && !(cfg!(target_os = "macos") && key.is_microphone())
         {

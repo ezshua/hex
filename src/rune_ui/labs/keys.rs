@@ -141,6 +141,7 @@ pub(super) fn row_key(lab: super::Lab) -> &'static str {
         Feature::MeetingPause => "lab-meeting-pause",
         Feature::MeetingImportCli => "lab-meeting-import-cli",
         Feature::Translate => "lab-translate",
+        Feature::MediaKeys => "lab-media-keys",
         Feature::WindowsProxySignIn => "lab-windows-proxy-sign-in",
         Feature::LocalOcr => "lab-local-ocr",
         Feature::KeyboardShortcuts => "lab-keyboard-shortcuts",

@@ -15,7 +15,8 @@
 use std::sync::mpsc::Receiver;
 
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL, VK_RMENU,
+    VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MEDIA_NEXT_TRACK,
+    VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP, VK_MENU, VK_RCONTROL, VK_RMENU,
     VK_RSHIFT, VK_RWIN, VK_SHIFT,
 };
 
@@ -110,6 +111,21 @@ impl Rig {
         }
     }
 
+    fn keyed(binding: WindowsHotkey, toggle: bool) -> Self {
+        let trigger_vk = binding.key.as_deref().and_then(|key| virtual_key(key).ok());
+        let (mut state, events) = callback_state_value(binding, false);
+        state.trigger_vk = trigger_vk;
+        state.capture = CaptureState::new(toggle);
+        *CALLBACK_STATE
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(state);
+        Self {
+            keys: Keys::default(),
+            events,
+            at: 1_000,
+        }
+    }
+
     fn down(&mut self, key: u16) -> Disposition {
         self.step(key, true)
     }
@@ -159,6 +175,31 @@ impl Drop for Rig {
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .take();
+    }
+}
+
+#[test]
+fn media_keys_can_be_a_dictation_shortcut_and_are_swallowed() {
+    let _state = state_lock();
+    for (name, vk) in [
+        ("media play/pause", VK_MEDIA_PLAY_PAUSE),
+        ("media next", VK_MEDIA_NEXT_TRACK),
+        ("media previous", VK_MEDIA_PREV_TRACK),
+        ("media stop", VK_MEDIA_STOP),
+    ] {
+        let binding = WindowsHotkey {
+            control: None,
+            windows: None,
+            alt: None,
+            shift: None,
+            key: Some(name.into()),
+        };
+        let mut rig = Rig::keyed(binding, false);
+        let vk = u16::try_from(vk).unwrap();
+        assert_eq!(rig.down(vk), Disposition::Suppress, "{name}");
+        assert_eq!(rig.next(), Some(HotkeyAction::Start), "{name}");
+        assert_eq!(rig.up(vk), Disposition::Suppress, "{name}");
+        assert_eq!(rig.next(), Some(HotkeyAction::Finish), "{name}");
     }
 }
 

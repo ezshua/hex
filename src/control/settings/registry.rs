@@ -660,6 +660,12 @@ pub(super) const KEYS: &[Key] = &[
          with no modifier (macOS); off puts such a shortcut back to its default",
     ),
     key(
+        "labs.media_keys",
+        Kind::Bool,
+        "Labs: shortcuts may use the Play/Pause, Next, Previous, or Stop media key on Windows, \
+         alone or with modifiers; off puts such a shortcut back to its default",
+    ),
+    key(
         "labs.keep_recordings",
         Kind::Bool,
         "Labs: dictations saved to History keep their audio, so History can transcribe them again with another model; off stops saving, clearing History deletes it",

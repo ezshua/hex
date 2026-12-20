@@ -491,6 +491,7 @@ pub enum ShortcutRefusal {
     NeedsSectionKeyLab,
     NeedsMicrophoneKeyLab,
     MicrophoneKeyOnScreenshot,
+    NeedsMediaKeysLab,
     NeedsNavigationKeyLab { key_name: String },
     NeedsSpecialKeysLab { key_name: String, alone: bool },
     NeedsModifierForKey { key_name: String },
@@ -560,6 +561,10 @@ pub fn check_shortcut_policy(
         )
     {
         return Err(ShortcutRefusal::MicrophoneKeyOnScreenshot);
+    }
+    // Windows: a media key needs Labs › Media keys, alone or with a modifier.
+    if cfg!(target_os = "windows") && binding.uses_media_key() && !settings.media_keys_allowed() {
+        return Err(ShortcutRefusal::NeedsMediaKeysLab);
     }
     // Windows: a navigation key alone needs Labs › Special keys alone.
     if cfg!(target_os = "windows")

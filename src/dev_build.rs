@@ -55,6 +55,8 @@ thread_local! {
 }
 
 /// In a test, this thread acts as a stable build until the guard drops.
+/// The window's tests use it, and they run on Linux; `hex dev call-window`'s
+/// use it on macOS.
 #[cfg(test)]
 pub(crate) fn pretend_stable() -> impl Drop {
     struct Guard;

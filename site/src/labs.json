@@ -1326,6 +1326,17 @@
     },
     {
       "added": "2026-12-17",
+      "group": "shortcuts",
+      "groupTitle": "Shortcuts",
+      "id": "media-keys",
+      "oses": [
+        "windows"
+      ],
+      "summary": "Use Play/Pause, Next, Previous, and Stop media keys as shortcuts on Windows",
+      "title": "Media keys"
+    },
+    {
+      "added": "2026-12-17",
       "group": "models",
       "groupTitle": "Models",
       "id": "windows-proxy-sign-in",

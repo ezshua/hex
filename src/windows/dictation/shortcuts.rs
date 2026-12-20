@@ -132,6 +132,48 @@ mod tests {
     use crate::windows::input::WindowsHotkey;
 
     #[test]
+    fn media_key_shortcuts_register_only_while_their_lab_is_on() {
+        let media = HotkeyBinding {
+            modifiers: Default::default(),
+            key: Some(crate::app_settings::HotkeyKey::named("media play/pause")),
+        };
+        let with_control = HotkeyBinding {
+            modifiers: crate::app_settings::HotkeyModifiers::control_option(),
+            key: Some(crate::app_settings::HotkeyKey::named("media next")),
+        };
+        let mut settings = AppSettings {
+            dictation_hotkey: media.clone(),
+            paste_last_hotkey: Some(with_control.clone()),
+            raw_dictation_hotkey: Some(with_control.clone()),
+            ..AppSettings::default()
+        };
+        let configured = |settings: &AppSettings| {
+            Shortcuts::from_config(&WindowsDictationConfig::from_settings(settings))
+        };
+
+        settings.labs.media_keys = false;
+        let off = configured(&settings);
+        assert_eq!(off.hotkey, WindowsHotkey::default());
+        assert_eq!(off.paste_last_hotkey, None);
+        assert_eq!(off.raw_dictation_hotkey, None);
+
+        settings.labs.media_keys = true;
+        let on = configured(&settings);
+        assert_eq!(on.hotkey, WindowsHotkey::from(&media));
+        assert_eq!(
+            on.paste_last_hotkey,
+            Some(WindowsHotkey::from(&with_control))
+        );
+        assert_eq!(
+            on.raw_dictation_hotkey,
+            Some(WindowsHotkey::from(&with_control))
+        );
+
+        settings.labs.media_keys = false;
+        assert_eq!(configured(&settings).hotkey, WindowsHotkey::default());
+    }
+
+    #[test]
     fn screen_recording_registers_only_while_its_lab_is_on() {
         let binding = HotkeyBinding::screenshot_record_default();
         let mut settings = AppSettings {

@@ -138,6 +138,7 @@ impl Feature {
             Self::MeetingPause => "Pause meeting recordings",
             Self::MeetingImportCli => "Import audio from the command line",
             Self::Translate => "Translate",
+            Self::MediaKeys => "Media keys",
             Self::WindowsProxySignIn => "Sign in to proxies with Windows",
             Self::LocalOcr => "Read text from screen",
             Self::KeyboardShortcuts => "Keyboard shortcuts",
@@ -529,6 +530,9 @@ impl Feature {
                 "While a meeting records, Hex leaves your microphone out of it while you dictate. The call's audio keeps recording."
             }
             Self::Translate => "Translate your speech into another language.",
+            Self::MediaKeys => {
+                "Use Play/Pause, Next, Previous, and Stop media keys as shortcuts on Windows"
+            }
             Self::WindowsProxySignIn => {
                 "When your network's proxy asks for a sign-in, Hex signs in with your Windows account so model downloads get through."
             }

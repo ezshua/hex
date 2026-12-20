@@ -273,6 +273,7 @@ impl AppSettings {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         settings.repair_section_key();
         settings.repair_microphone_key();
+        settings.repair_media_keys();
         settings.normalize_double_tap_settings();
         settings.repair_extra_dictation_shortcuts();
         // After every repair that can put Annotate back on its default

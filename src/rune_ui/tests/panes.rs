@@ -3988,18 +3988,18 @@ fn labs_groups_follow_each_os() {
     let cases: [(&str, &[&str], &[&str]); 3] = [
         (
             "windows-labs",
-            &["terminal-paste"],
+            &["terminal-paste", "media-keys"],
             &["mouse-shortcuts", "microphone-key"],
         ),
         (
             "linux-labs",
             &["section-key"],
-            &["terminal-paste", "microphone-key"],
+            &["terminal-paste", "microphone-key", "media-keys"],
         ),
         (
             "mac-labs",
             &["section-key", "mouse-shortcuts", "microphone-key"],
-            &["terminal-paste"],
+            &["terminal-paste", "media-keys"],
         ),
     ];
     for (scene, shows, hides) in cases {

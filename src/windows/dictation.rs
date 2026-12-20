@@ -180,35 +180,32 @@ impl WindowsDictationConfig {
     /// The listener configuration `settings` describe, with fresh runtime
     /// state; a host swaps in the state it shares with the listener.
     pub fn from_settings(settings: &crate::app_settings::AppSettings) -> Self {
+        let media_keys = settings.media_keys_allowed();
+        let hotkey = |binding: Option<&crate::app_settings::HotkeyBinding>| {
+            binding
+                .filter(|binding| media_keys || !binding.uses_media_key())
+                .map(WindowsHotkey::from)
+        };
         Self {
             device: settings.microphone.clone(),
-            hotkey: WindowsHotkey::from(&settings.dictation_hotkey),
-            paste_last_hotkey: settings.paste_last_hotkey.as_ref().map(WindowsHotkey::from),
-            raw_dictation_hotkey: settings
-                .raw_dictation_hotkey
-                .as_ref()
-                .map(WindowsHotkey::from),
-            terminal_paste_hotkey: settings
-                .active_terminal_paste_hotkey()
-                .map(WindowsHotkey::from),
-            second_dictation_hotkey: settings
-                .active_second_dictation_hotkey()
-                .map(WindowsHotkey::from),
-            model_switch_hotkey: settings
-                .active_model_switch_hotkey()
-                .map(WindowsHotkey::from),
-            meeting_hotkey: settings.active_meeting_hotkey().map(WindowsHotkey::from),
+            hotkey: hotkey(Some(&settings.dictation_hotkey)).unwrap_or_default(),
+            paste_last_hotkey: hotkey(settings.paste_last_hotkey.as_ref()),
+            raw_dictation_hotkey: hotkey(settings.raw_dictation_hotkey.as_ref()),
+            terminal_paste_hotkey: hotkey(settings.active_terminal_paste_hotkey()),
+            second_dictation_hotkey: hotkey(settings.active_second_dictation_hotkey()),
+            model_switch_hotkey: hotkey(settings.active_model_switch_hotkey()),
+            meeting_hotkey: hotkey(settings.active_meeting_hotkey()),
             screen_recording_hotkey: if settings.screen_recording_on() {
-                settings
-                    .active_screenshot_record_hotkey()
-                    .map(WindowsHotkey::from)
+                hotkey(settings.active_screenshot_record_hotkey())
             } else {
                 None
             },
-            annotate_hotkey: settings
-                .capture_on()
-                .then(|| WindowsHotkey::from(&settings.capture.hotkey)),
-            cancel_hotkey: settings.active_cancel_hotkey().map(WindowsHotkey::from),
+            annotate_hotkey: if settings.capture_on() {
+                hotkey(Some(&settings.capture.hotkey))
+            } else {
+                None
+            },
+            cancel_hotkey: hotkey(settings.active_cancel_hotkey()),
             cancel_any_mode: settings.cancel_in_any_mode(),
             double_tap_lock: settings.double_tap_lock,
             double_tap_only: settings.double_tap_only,

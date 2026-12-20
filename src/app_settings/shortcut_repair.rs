@@ -73,6 +73,47 @@ impl HotkeyKey {
             .eq_ignore_ascii_case("capslock")
     }
 
+    /// The media keys Windows can tell apart, paired with their keycap
+    /// labels (Labs › Media keys).
+    const MEDIA_KEYS: [(&'static str, &'static str); 4] = [
+        ("media play/pause", "Media Play/Pause"),
+        ("media next", "Media Next"),
+        ("media previous", "Media Previous"),
+        ("media stop", "Media Stop"),
+    ];
+
+    /// The media key `name` names, as its canonical name and keycap label:
+    /// Play/Pause, Next, Previous, or Stop, with spaces, `-`, `_`, and `/`
+    /// ignored.
+    pub fn media(name: &str) -> Option<(&'static str, &'static str)> {
+        let normalized: String = name
+            .chars()
+            .filter(|character| character.is_ascii_alphanumeric())
+            .map(|character| character.to_ascii_lowercase())
+            .collect();
+        Self::MEDIA_KEYS.into_iter().find(|&(canonical, _)| {
+            canonical
+                .chars()
+                .filter(|character| character.is_ascii_alphanumeric())
+                .eq(normalized.chars())
+        })
+    }
+
+    /// Whether `name` names a media key (Play/Pause, Next, Previous, Stop).
+    pub fn media_name(name: &str) -> bool {
+        Self::media(name).is_some()
+    }
+
+    /// The keycap label for a media key name, if `name` names one.
+    pub fn media_label(name: &str) -> Option<&'static str> {
+        Self::media(name).map(|(_, label)| label)
+    }
+
+    /// Whether `self` is a media key (Play/Pause, Next, Previous, Stop).
+    pub fn is_media(&self) -> bool {
+        !self.is_mouse() && Self::media_name(&self.label)
+    }
+
     /// Whether `label` names a function key (`F1`–`F20`, any case).
     pub fn is_function_name(label: &str) -> bool {
         label
@@ -98,6 +139,12 @@ impl HotkeyBinding {
     /// with or without modifiers.
     pub fn uses_microphone_key(&self) -> bool {
         self.key.as_ref().is_some_and(HotkeyKey::is_microphone)
+    }
+
+    /// A binding whose key is a media key (`HotkeyKey::is_media`), with or
+    /// without modifiers.
+    pub fn uses_media_key(&self) -> bool {
+        self.key.as_ref().is_some_and(HotkeyKey::is_media)
     }
 }
 
@@ -133,6 +180,14 @@ impl AppSettings {
         cfg!(target_os = "macos")
             && self.labs.microphone_key
             && crate::labs::Feature::MicrophoneKeyAlone.shipped()
+    }
+
+    /// Whether Labs › Media keys is on: on Windows a shortcut may use the
+    /// Play/Pause, Next, Previous, or Stop media key, alone or with modifiers.
+    pub fn media_keys_allowed(&self) -> bool {
+        cfg!(target_os = "windows")
+            && self.labs.media_keys
+            && crate::labs::Feature::MediaKeys.shipped()
     }
 
     /// Whether Labs › Double-tap Option, Command, or Globe is on: Double-tap
@@ -184,6 +239,18 @@ impl AppSettings {
         }
         if self.reset_shortcuts(HotkeyBinding::uses_microphone_key) {
             tracing::info!("reset microphone-key shortcuts: Labs › Microphone key alone is off");
+        }
+    }
+
+    /// With Labs › Media keys off, a Windows shortcut on a media key, with or
+    /// without a modifier, goes back to its default (an optional one is
+    /// unbound), so the listener never registers one.
+    pub(crate) fn repair_media_keys(&mut self) {
+        if self.media_keys_allowed() || !cfg!(target_os = "windows") {
+            return;
+        }
+        if self.reset_shortcuts(HotkeyBinding::uses_media_key) {
+            tracing::info!("reset media-key shortcuts: Labs › Media keys is off");
         }
     }
 
@@ -602,6 +669,130 @@ mod tests {
         }
     }
 
+    /// Media keys are recognised however `hex settings` or a saved label
+    /// spells them, with their keycap labels.
+    #[test]
+    fn media_key_names_and_aliases_are_recognised() {
+        for (name, label) in [
+            ("media play/pause", "Media Play/Pause"),
+            ("Media Play/Pause", "Media Play/Pause"),
+            ("media-play/pause", "Media Play/Pause"),
+            ("media_play_pause", "Media Play/Pause"),
+            ("mediaplay/pause", "Media Play/Pause"),
+            ("media next", "Media Next"),
+            ("Media_Next", "Media Next"),
+            ("medianext", "Media Next"),
+            ("media previous", "Media Previous"),
+            ("media-previous", "Media Previous"),
+            ("media stop", "Media Stop"),
+            ("Media_Stop", "Media Stop"),
+            ("mediastop", "Media Stop"),
+        ] {
+            assert_eq!(HotkeyKey::media_label(name), Some(label), "{name}");
+            assert!(HotkeyKey::media_name(name), "{name}");
+            assert_eq!(HotkeyKey::named(name).label, label, "{name}");
+        }
+        assert_eq!(
+            HotkeyKey::media("media-previous"),
+            Some(("media previous", "Media Previous"))
+        );
+        assert!(!HotkeyKey::media_name("pause"));
+        assert!(!HotkeyKey::named("space").is_media());
+    }
+
+    /// On Windows, off, a saved media-key shortcut goes back to its default
+    /// with or without a modifier (an optional one is unbound); with the
+    /// toggle on, either stays. Other OSes keep theirs.
+    #[test]
+    fn a_media_key_shortcut_goes_back_to_its_default_while_its_labs_toggle_is_off() {
+        let media = HotkeyBinding {
+            modifiers: Default::default(),
+            key: Some(HotkeyKey::named("media play/pause")),
+        };
+        let with_control = HotkeyBinding {
+            modifiers: super::super::HotkeyModifiers::control_option(),
+            key: Some(HotkeyKey::named("media next")),
+        };
+        assert!(media.uses_media_key());
+        assert!(with_control.uses_media_key());
+        assert!(!HotkeyKey::named("f5").is_media());
+        let mut settings = AppSettings {
+            dictation_hotkey: media.clone(),
+            raw_dictation_hotkey: Some(with_control.clone()),
+            cancel_hotkey: media.clone(),
+            screenshots: crate::app_settings::ScreenshotSettings {
+                hotkey: with_control.clone(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut on = settings.clone();
+        on.labs.media_keys = true;
+        on.repair_media_keys();
+        assert_eq!(on.dictation_hotkey, media);
+        assert_eq!(on.raw_dictation_hotkey, Some(with_control.clone()));
+        assert_eq!(on.cancel_hotkey, media);
+        assert_eq!(on.screenshots.hotkey, with_control.clone());
+        settings.repair_media_keys();
+        if cfg!(target_os = "windows") {
+            assert!(on.media_keys_allowed());
+            assert!(!settings.media_keys_allowed());
+            assert_eq!(settings.dictation_hotkey, HotkeyBinding::default());
+            assert_eq!(settings.raw_dictation_hotkey, None);
+            assert_eq!(settings.cancel_hotkey, HotkeyBinding::cancel_default());
+            assert_eq!(
+                settings.screenshots.hotkey,
+                HotkeyBinding::screenshot_default()
+            );
+        } else {
+            assert!(!on.media_keys_allowed());
+            assert_eq!(settings.dictation_hotkey, media);
+            assert_eq!(settings.raw_dictation_hotkey, Some(with_control.clone()));
+            assert_eq!(settings.cancel_hotkey, media);
+            assert_eq!(settings.screenshots.hotkey, with_control);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn media_key_shortcuts_go_back_to_their_defaults_on_load_with_the_lab_off() {
+        let sequence = crate::app_settings::SETTINGS_TEMP_SEQUENCE
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "hex-media-key-settings-{}-{sequence}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let media = HotkeyBinding {
+            modifiers: Default::default(),
+            key: Some(HotkeyKey::named("media next")),
+        };
+        let with_shift = HotkeyBinding {
+            modifiers: super::super::HotkeyModifiers::control_option(),
+            key: Some(HotkeyKey::named("media stop")),
+        };
+        let settings = AppSettings {
+            dictation_hotkey: media.clone(),
+            raw_dictation_hotkey: Some(with_shift.clone()),
+            ..Default::default()
+        };
+        settings.write_to(&path).unwrap();
+        let loaded = AppSettings::load_from(&path).unwrap();
+        assert!(!loaded.labs.media_keys);
+        assert_eq!(loaded.dictation_hotkey, HotkeyBinding::default());
+        assert_eq!(loaded.raw_dictation_hotkey, None);
+
+        let mut saved_on = settings.clone();
+        saved_on.labs.media_keys = true;
+        saved_on.write_to(&path).unwrap();
+        let loaded_on = AppSettings::load_from(&path).unwrap();
+        assert!(loaded_on.labs.media_keys);
+        assert_eq!(loaded_on.dictation_hotkey, media);
+        assert_eq!(loaded_on.raw_dictation_hotkey, Some(with_shift));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// A custom cancel key (F13) is no repair's business: every load-time
     /// repair leaves it, and its Labs toggle, alone.
     #[test]
@@ -621,6 +812,7 @@ mod tests {
         settings.labs.cancel_any_mode = true;
         settings.repair_section_key();
         settings.repair_microphone_key();
+        settings.repair_media_keys();
         settings.repair_mouse_shortcuts();
         settings.repair_special_keys();
         settings.repair_bare_primary_clicks();

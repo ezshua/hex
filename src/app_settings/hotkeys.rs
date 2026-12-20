@@ -491,6 +491,9 @@ pub(super) fn key_label(name: &str) -> String {
     if HotkeyKey::caps_lock_name(name) {
         return "Caps Lock".into();
     }
+    if let Some(label) = HotkeyKey::media_label(name) {
+        return label.into();
+    }
     // `section`, as `hex settings` may name the § key.
     if name.eq_ignore_ascii_case("section") {
         return "§".into();

@@ -43,6 +43,7 @@ mod italian;
 mod labs;
 mod last_session;
 mod local_ocr;
+mod media_keys;
 mod meet_app;
 mod meeting_audio_source;
 mod meeting_events;
@@ -383,6 +384,7 @@ pub(super) fn all_translations() -> impl Iterator<Item = &'static (&'static str,
         meeting_shortcut::TRANSLATIONS,
         confirm_cancel::TRANSLATIONS,
         middle_mouse::TRANSLATIONS,
+        media_keys::TRANSLATIONS,
         shortcut_paste::TRANSLATIONS,
         paste_inspector::TRANSLATIONS,
         last_session::TRANSLATIONS,
