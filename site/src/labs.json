@@ -1326,17 +1326,6 @@
     },
     {
       "added": "2026-12-17",
-      "group": "shortcuts",
-      "groupTitle": "Shortcuts",
-      "id": "media-keys",
-      "oses": [
-        "windows"
-      ],
-      "summary": "Use Play/Pause, Next, Previous, and Stop media keys as shortcuts on Windows",
-      "title": "Media keys"
-    },
-    {
-      "added": "2026-12-17",
       "group": "models",
       "groupTitle": "Models",
       "id": "windows-proxy-sign-in",
@@ -1345,6 +1334,17 @@
       ],
       "summary": "When your network's proxy asks for a sign-in, Hex signs in with your Windows account so model downloads get through.",
       "title": "Sign in to proxies with Windows"
+    },
+    {
+      "added": "2026-12-17",
+      "group": "shortcuts",
+      "groupTitle": "Shortcuts",
+      "id": "media-keys",
+      "oses": [
+        "windows"
+      ],
+      "summary": "Use Play/Pause, Next, Previous, and Stop media keys as shortcuts on Windows",
+      "title": "Media keys"
     },
     {
       "added": "2026-12-18",
