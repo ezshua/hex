@@ -1,0 +1,133 @@
+name: Fork Windows x64
+
+# Fork-only. Upstream never has this file.
+#
+# The cheapest build in this fork: one windows-latest job that compiles the
+# unsigned Windows x64 executables (hex.exe and hex.com) and uploads them. No
+# Linux, no Windows ARM64, no installers, and no test suite, because none of
+# those run here. Use it when all you need is something to run.
+#
+# `package` in fork-windows.yml still builds every desktop target and the
+# installers through upstream's build-desktop.yml; that is the right workflow
+# when the installers matter.
+#
+# Re-check this file when upstream's build changes. It repeats, by hand, the
+# windows-x64 job of .github/workflows/build-desktop.yml, so nothing keeps the
+# two in sync automatically. Diff them after any of these:
+#
+#   - build-desktop.yml's windows-x64 steps or env (HEX_WINDOWS_*, the MSVC
+#     cache key, the Vulkan SDK and SPIRV-Headers install, the dumpbin checks)
+#   - scripts/build-windows.sh (cmake args, the accepted version pattern, the
+#     dist layout, the clean-tree requirement)
+#   - check-windows.yml's x64 job (the suite this workflow deliberately skips)
+#   - .cargo/config.toml's static Windows runtime
+#   - the pinned action SHAs below, when upstream moves theirs
+#   - src/updater.rs's HEX_TEST_BUILD handling
+#   - a new build prerequisite: signing, a new backend, a new artifact
+#
+# See FORK.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag, or commit to build. Empty builds the ref this run is dispatched from.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# One heavy run at a time across both fork workflows: a fresh dispatch cancels
+# the run in flight instead of waiting behind it.
+concurrency:
+  group: fork-windows
+  cancel-in-progress: true
+
+jobs:
+  windows-x64:
+    name: Windows x86_64
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      HEX_WINDOWS_ARCH: x86_64
+      # Compiled into src/updater.rs: test builds never self-update, so this
+      # executable cannot replace an installed Hex.
+      HEX_TEST_BUILD: "1"
+    steps:
+      # In a subdirectory: the Vulkan SDK installs into the workspace, and
+      # scripts/build-windows.sh refuses a dirty tree.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          path: source
+          persist-credentials: false
+      - id: meta
+        shell: bash
+        run: echo "short=$(git -C source rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+      # target/ holds C++ objects (transcribe.cpp via clang-cl) built against
+      # one MSVC STL and CRT; an object cached from a newer toolset fails to
+      # link against an older one (__std_replace_2, LNK2019), so the key names
+      # it, exactly as build-desktop.yml does. The same key reuses the cache
+      # those runs already saved.
+      - name: Find the MSVC toolset
+        id: msvc
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path -LiteralPath $vswhere)) { throw "vswhere.exe was not found" }
+          $installation = & $vswhere -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $default = "$installation\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt"
+          if (-not $installation -or -not (Test-Path -LiteralPath $default)) { throw "no MSVC tools version under $installation" }
+          $version = (Get-Content -LiteralPath $default).Trim()
+          Add-Content $env:GITHUB_OUTPUT "version=$version"
+          Write-Host "MSVC toolset $version"
+      # The registry and the tool binaries only: the commit-keyed cache below
+      # owns source/target. GitHub caches are immutable and rust-cache skips
+      # saving on an exact hit, so its own target entry would freeze at whichever
+      # commit first filled it.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: source -> target
+          key: registry-msvc-${{ steps.msvc.outputs.version }}
+          cache-targets: false
+          cache-on-failure: true
+      # A fresh entry per commit, restoring the newest entry for the toolset and
+      # lockfile, so a rerun of the same commit compiles nothing and the next
+      # commit compiles only its own delta. Old entries fall out of the 10 GB
+      # cache quota on their own.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: source/target
+          key: fork-target-${{ runner.os }}-${{ steps.msvc.outputs.version }}-${{ hashFiles('source/Cargo.lock') }}-${{ steps.meta.outputs.short }}
+          restore-keys: |
+            fork-target-${{ runner.os }}-${{ steps.msvc.outputs.version }}-${{ hashFiles('source/Cargo.lock') }}-
+            fork-target-${{ runner.os }}-${{ steps.msvc.outputs.version }}-
+      - name: Install the Vulkan SDK
+        uses: humbletim/install-vulkan-sdk@30ba978f977e81b72d091fc8888feb1fb26f9aff # v1.2
+        with:
+          version: 1.4.309.0
+          cache: true
+      - name: Install SPIRV-Headers for the Vulkan backend
+        shell: pwsh
+        run: |
+          vcpkg install spirv-headers:x64-windows
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg install spirv-headers failed" }
+          $prefix = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows" -replace '\\','/'
+          $combined = if ($env:CMAKE_PREFIX_PATH) { "$prefix;$env:CMAKE_PREFIX_PATH" } else { $prefix }
+          Add-Content $env:GITHUB_ENV "CMAKE_PREFIX_PATH=$combined"
+      - name: Build
+        shell: bash
+        run: |
+          export HEX_RELEASE_DIST="$(cygpath -u "$RUNNER_TEMP")/dist"
+          source/scripts/build-windows.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: fork-${{ steps.meta.outputs.short }}-windows-x86_64
+          path: ${{ runner.temp }}/dist
+          retention-days: 14

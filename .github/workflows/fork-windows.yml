@@ -1,0 +1,121 @@
+name: Fork Windows
+
+# Fork-only. Upstream never has this file.
+#
+# The upstream workflows need things a personal fork cannot have: the
+# `blacksmith-*` macOS runners (compile.yml, check-macos.yml, test-builds.yml,
+# release.yml) and the release environment (Apple and Azure signing, AWS OIDC,
+# Cloudflare, AUR, Homebrew). Everything here runs on GitHub-hosted runners and
+# needs no secret.
+#
+# Dispatch it from the default branch and name the branch to build in `ref`, so
+# feature branches stay free of fork-only files and can still become upstream
+# pull requests. See FORK.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag, or commit to build. Empty builds the ref this run is dispatched from.
+        type: string
+        default: ""
+      check:
+        description: Run the full Windows suite (fmt, clippy, nextest on x64 and ARM64)
+        type: boolean
+        default: true
+      package:
+        description: Build the executables and installers for every desktop target (unsigned)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One heavy run at a time, across both fork workflows: a fresh dispatch cancels
+# the run in flight instead of waiting behind it, so a stale build never keeps
+# burning minutes.
+concurrency:
+  group: fork-windows
+  cancel-in-progress: true
+
+jobs:
+  resolve:
+    name: Resolve the commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+      short: ${{ steps.resolve.outputs.short }}
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+      - id: resolve
+        run: |
+          {
+            echo "sha=$(git rev-parse HEAD)"
+            echo "short=$(git rev-parse --short=7 HEAD)"
+            echo "version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "hex") | .version')"
+          } >> "$GITHUB_OUTPUT"
+
+  check:
+    name: Full Windows suite
+    needs: resolve
+    if: ${{ inputs.check }}
+    uses: ./.github/workflows/check-windows.yml
+    with:
+      sha: ${{ needs.resolve.outputs.sha }}
+
+  build:
+    name: Build and package
+    needs: resolve
+    if: ${{ inputs.package }}
+    uses: ./.github/workflows/build-desktop.yml
+    with:
+      sha: ${{ needs.resolve.outputs.sha }}
+      version: ${{ needs.resolve.outputs.version }}
+      test-build: true
+      artifact-prefix: fork-${{ needs.resolve.outputs.short }}
+      retention-days: 14
+
+  installers:
+    name: Windows installers
+    needs: [resolve, build]
+    if: ${{ inputs.package }}
+    uses: ./.github/workflows/windows-installers.yml
+    with:
+      sha: ${{ needs.resolve.outputs.sha }}
+      version: ${{ needs.resolve.outputs.version }}
+      pattern: "fork-${{ needs.resolve.outputs.short }}-windows-*"
+      digests: "fork-${{ needs.resolve.outputs.short }}-windows-x86_64=${{ needs.build.outputs.windows-x64-digest }} fork-${{ needs.resolve.outputs.short }}-windows-aarch64=${{ needs.build.outputs.windows-arm64-digest }}"
+      artifact-name: fork-${{ needs.resolve.outputs.short }}-windows-installers
+      retention-days: 14
+
+  summary:
+    name: Downloads
+    needs: [resolve, check, build, installers]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: List this run's artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHORT: ${{ needs.resolve.outputs.short }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          {
+            echo "## Fork build of ${SHORT:-unknown} (version ${VERSION:-unknown})"
+            echo
+            echo "Unsigned test builds: \`HEX_TEST_BUILD=1\` is compiled in, so they never update themselves."
+            echo "Artifacts are kept 14 days; downloading one needs a GitHub login."
+            echo
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+              --jq '.artifacts[] | "- **\(.name)** ([download]('"$RUN"'/artifacts/\(.id)))"'
+          } >> "$GITHUB_STEP_SUMMARY"
