@@ -195,7 +195,6 @@ fn media_keys_can_be_a_dictation_shortcut_and_are_swallowed() {
             key: Some(name.into()),
         };
         let mut rig = Rig::keyed(binding, false);
-        let vk = u16::try_from(vk).unwrap();
         assert_eq!(rig.down(vk), Disposition::Suppress, "{name}");
         assert_eq!(rig.next(), Some(HotkeyAction::Start), "{name}");
         assert_eq!(rig.up(vk), Disposition::Suppress, "{name}");
