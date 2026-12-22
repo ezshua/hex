@@ -33,7 +33,7 @@ on:
       ref:
         description: Branch, tag, or commit to build. Empty builds the ref this run is dispatched from.
         type: string
-        default: ""
+        default: "feat/windows-media-keys"
 
 permissions:
   contents: read
