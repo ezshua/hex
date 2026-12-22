@@ -50,3 +50,11 @@ pub(super) const TURKISH: &[(&str, &str)] = &[
         "Oynat/Duraklat, Sonraki, Önceki ve Durdur medya tuşlarını Windows'ta kısayol olarak kullanın",
     ),
 ];
+
+pub(super) const ITALIAN: &[(&str, &str)] = &[
+    ("Media keys", "Tasti multimediali"),
+    (
+        "Use Play/Pause, Next, Previous, and Stop media keys as shortcuts on Windows",
+        "Usa i tasti multimediali Riproduci/Pausa, Successivo, Precedente e Stop come scorciatoie su Windows",
+    ),
+];
